@@ -1,0 +1,31 @@
+# TLS for the collector. Certificates come from Let's Encrypt and renew on
+# their own. No access log: request bodies are log lines and are not wanted
+# here in any form.
+{
+	email {$LT_ACME_EMAIL}
+}
+
+{$LT_DOMAIN} {
+	tls {
+		protocols tls1.2 tls1.3
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	# A bit over the collector's own 5 MB limit, so that it is the one to answer.
+	request_body {
+		max_size 6MB
+	}
+
+	@collector path /api/ingest /healthz
+	handle @collector {
+		reverse_proxy collector:4000
+	}
+
+	handle {
+		respond 404
+	}
+}

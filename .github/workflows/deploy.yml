@@ -1,0 +1,131 @@
+name: Deploy collector
+
+# Builds the collector image, pushes it to the DigitalOcean registry and
+# restarts it on the droplet. Runs by hand, or on a push to main that touches
+# the collector, once CI is green for that commit.
+#
+# Everything secret comes from the `production` environment, which should
+# require a reviewer: Settings > Environments > production.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "collector/**"
+      - "deploy/**"
+      - ".github/workflows/deploy.yml"
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+
+    env:
+      IMAGE: registry.digitalocean.com/${{ vars.DO_REGISTRY }}/low_telemetry_collector:${{ github.sha }}
+      SSH_TARGET: ${{ vars.LT_SSH_USER }}@${{ vars.LT_SSH_HOST }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install doctl
+        uses: digitalocean/action-doctl@v2
+        with:
+          token: ${{ secrets.DIGITALOCEAN_ACCESS_TOKEN }}
+
+      - name: Log in to DigitalOcean Container Registry
+        run: doctl registry login --expiry-seconds 1200
+
+      - name: Build and push the image
+        run: |
+          docker build --platform linux/amd64 -t "$IMAGE" collector
+          docker push "$IMAGE"
+
+      # Port 22 of the droplet is closed to the world. It is opened for this
+      # runner's address only, and closed again in the last step.
+      - name: Open SSH for this runner
+        env:
+          FIREWALL_ID: ${{ vars.LT_FIREWALL_ID }}
+        run: |
+          runner_ip=$(curl -fsS https://checkip.amazonaws.com | tr -d '[:space:]')
+          echo "RUNNER_IP=$runner_ip" >> "$GITHUB_ENV"
+          doctl compute firewall add-rules "$FIREWALL_ID" \
+            --inbound-rules "protocol:tcp,ports:22,address:$runner_ip/32"
+          # The rule takes a moment to reach the droplet.
+          sleep 15
+
+      - name: Set up SSH
+        env:
+          SSH_KEY: ${{ secrets.LT_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.LT_SSH_KNOWN_HOSTS }}
+        run: |
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
+          # The droplet's host key is pinned: no trust on first use.
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Copy the compose files
+        run: scp deploy/docker-compose.yml deploy/Caddyfile "$SSH_TARGET:/opt/low_telemetry/"
+
+      # Secrets travel on stdin, never on a command line.
+      - name: Write the collector's environment
+        env:
+          LT_KEYS: ${{ secrets.LT_KEYS }}
+          LT_ACTIVE_KID: ${{ vars.LT_ACTIVE_KID }}
+          LT_TOKEN_HASHES: ${{ secrets.LT_TOKEN_HASHES }}
+          LT_S3_BUCKET: ${{ vars.LT_S3_BUCKET }}
+          LT_S3_HOST: ${{ vars.LT_S3_HOST }}
+          LT_S3_REGION: ${{ vars.LT_S3_REGION }}
+          LT_S3_ACCESS_KEY_ID: ${{ secrets.LT_S3_ACCESS_KEY_ID }}
+          LT_S3_SECRET_ACCESS_KEY: ${{ secrets.LT_S3_SECRET_ACCESS_KEY }}
+          LT_RETENTION_DAYS: ${{ vars.LT_RETENTION_DAYS || '14' }}
+        run: |
+          for name in LT_KEYS LT_ACTIVE_KID LT_TOKEN_HASHES LT_S3_BUCKET LT_S3_HOST LT_S3_REGION LT_S3_ACCESS_KEY_ID LT_S3_SECRET_ACCESS_KEY; do
+            if [ -z "$(printenv "$name")" ]; then echo "::error::$name is not set in the production environment"; exit 1; fi
+          done
+
+          {
+            for name in LT_KEYS LT_ACTIVE_KID LT_TOKEN_HASHES LT_S3_BUCKET LT_S3_HOST LT_S3_REGION LT_S3_ACCESS_KEY_ID LT_S3_SECRET_ACCESS_KEY LT_RETENTION_DAYS; do
+              printf '%s=%s\n' "$name" "$(printenv "$name")"
+            done
+          } | ssh "$SSH_TARGET" 'umask 077 && cat > /etc/low_telemetry/collector.env.new && mv /etc/low_telemetry/collector.env.new /etc/low_telemetry/collector.env'
+
+      - name: Pull and restart
+        env:
+          REGISTRY_TOKEN: ${{ secrets.DO_REGISTRY_READ_TOKEN }}
+          LT_DOMAIN: ${{ vars.LT_DOMAIN }}
+          LT_ACME_EMAIL: ${{ vars.LT_ACME_EMAIL }}
+        run: |
+          printf '%s' "$REGISTRY_TOKEN" | ssh "$SSH_TARGET" 'docker login registry.digitalocean.com --username token --password-stdin'
+          printf 'LT_IMAGE=%s\nLT_DOMAIN=%s\nLT_ACME_EMAIL=%s\n' "$IMAGE" "$LT_DOMAIN" "$LT_ACME_EMAIL" \
+            | ssh "$SSH_TARGET" 'cat > /opt/low_telemetry/.env'
+          ssh "$SSH_TARGET" 'cd /opt/low_telemetry && docker compose pull && docker compose up -d --remove-orphans && docker image prune -f'
+
+      - name: Wait until it answers
+        env:
+          LT_DOMAIN: ${{ vars.LT_DOMAIN }}
+        run: |
+          for attempt in $(seq 1 30); do
+            if curl -fsS "https://$LT_DOMAIN/healthz" >/dev/null; then echo "collector is up"; exit 0; fi
+            sleep 5
+          done
+          echo "::error::the collector did not answer at https://$LT_DOMAIN/healthz"
+          ssh "$SSH_TARGET" 'cd /opt/low_telemetry && docker compose ps && docker compose logs --tail 50 collector'
+          exit 1
+
+      - name: Close SSH for this runner
+        if: always() && env.RUNNER_IP != ''
+        env:
+          FIREWALL_ID: ${{ vars.LT_FIREWALL_ID }}
+        run: |
+          doctl compute firewall remove-rules "$FIREWALL_ID" \
+            --inbound-rules "protocol:tcp,ports:22,address:$RUNNER_IP/32"

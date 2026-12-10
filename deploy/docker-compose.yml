@@ -1,0 +1,65 @@
+# The collector on its droplet. Run from /opt/low_telemetry by the deploy
+# workflow; see droplet-setup.md.
+#
+# Only Caddy is reachable from outside (80 and 443). The collector publishes no
+# port: it is reached through Caddy, over the compose network.
+
+services:
+  caddy:
+    image: caddy:2.10
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      LT_DOMAIN: ${LT_DOMAIN:?set LT_DOMAIN in /opt/low_telemetry/.env}
+      LT_ACME_EMAIL: ${LT_ACME_EMAIL:?set LT_ACME_EMAIL in /opt/low_telemetry/.env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      - collector
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  collector:
+    image: ${LT_IMAGE:?set LT_IMAGE in /opt/low_telemetry/.env}
+    restart: unless-stopped
+    # Keys, token hashes and bucket credentials. Readable by the deploy user
+    # only (mode 0600): it is `docker compose` that reads this file.
+    env_file: /etc/low_telemetry/collector.env
+    volumes:
+      # The block storage volume. Owned by uid 10001, mode 0700.
+      - /mnt/lt_data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "/app/bin/collector", "pid"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    logging: *logging
+
+volumes:
+  caddy_data:
+  caddy_config:

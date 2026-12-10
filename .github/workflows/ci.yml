@@ -1,0 +1,142 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MIX_ENV: test
+  # Same image the collector is built from, so tests link the same SQLCipher.
+  BUILDER_IMAGE: hexpm/elixir:1.19.4-erlang-28.3-debian-trixie-20260610-slim
+
+jobs:
+  collector:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: hexpm/elixir:1.19.4-erlang-28.3-debian-trixie-20260610-slim
+
+    services:
+      # An S3-compatible server that checks request signatures.
+      s3:
+        image: rustfs/rustfs:latest
+        env:
+          RUSTFS_ACCESS_KEY: lt-test-access
+          RUSTFS_SECRET_KEY: lt-test-secret-key
+
+    env:
+      LT_TEST_S3_HOST: s3
+      LT_TEST_S3_PORT: "9000"
+      LT_TEST_S3_BUCKET: lt-test
+      LT_TEST_S3_ACCESS_KEY_ID: lt-test-access
+      LT_TEST_S3_SECRET_ACCESS_KEY: lt-test-secret-key
+
+    defaults:
+      run:
+        working-directory: collector
+
+    steps:
+      - name: Install system packages
+        working-directory: /
+        run: |
+          apt-get -o Acquire::Retries=3 update
+          apt-get install -y --no-install-recommends build-essential git ca-certificates pkg-config libsqlcipher-dev sqlcipher python3 curl
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            collector/deps
+            collector/_build
+            collector/priv/plts
+          key: collector-${{ runner.os }}-${{ hashFiles('collector/mix.lock') }}
+          restore-keys: collector-${{ runner.os }}-
+
+      - run: mix local.hex --force && mix local.rebar --force
+      - run: mix deps.get
+      - run: mix deps.unlock --check-unused
+      - run: mix hex.audit
+      - run: mix deps.audit
+      - run: mix format --check-formatted
+      - run: mix compile --warnings-as-errors
+      - run: mix credo --strict
+      - run: mix test
+      - run: mix dialyzer
+
+  client:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: hexpm/elixir:1.19.4-erlang-28.3-debian-trixie-20260610-slim
+
+    defaults:
+      run:
+        working-directory: client
+
+    steps:
+      - name: Install system packages
+        working-directory: /
+        run: |
+          apt-get -o Acquire::Retries=3 update
+          apt-get install -y --no-install-recommends build-essential git ca-certificates pkg-config libsqlcipher-dev
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            client/deps
+            client/_build
+            client/priv/plts
+          key: client-${{ runner.os }}-${{ hashFiles('client/mix.lock', 'collector/mix.lock') }}
+          restore-keys: client-${{ runner.os }}-
+
+      - run: mix local.hex --force && mix local.rebar --force
+      - run: mix deps.get
+      - run: mix hex.audit
+      - run: mix deps.audit
+      - run: mix format --check-formatted
+      - run: mix compile --warnings-as-errors
+      - run: mix credo --strict
+      - run: mix test
+      - run: mix dialyzer
+
+  # The oldest Elixir among the apps that use the client (backoffice).
+  client-oldest-elixir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: hexpm/elixir:1.18.4-erlang-27.3.4.16-debian-bookworm-20260824-slim
+
+    defaults:
+      run:
+        working-directory: client
+
+    steps:
+      - name: Install system packages
+        working-directory: /
+        run: |
+          apt-get -o Acquire::Retries=3 update
+          apt-get install -y --no-install-recommends build-essential git ca-certificates pkg-config libsqlcipher-dev
+
+      - uses: actions/checkout@v4
+      - run: mix local.hex --force && mix local.rebar --force
+      - run: mix deps.get
+      - run: mix compile --warnings-as-errors
+      # The reference file is rendered by Elixir's own formatter, whose output
+      # may differ between Elixir versions; it is checked on the main version.
+      - run: mix test --exclude golden
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      # The build itself fails if the linked SQLite is not SQLCipher with FTS5.
+      - run: docker build -t low_telemetry_collector:ci collector
