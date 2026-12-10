@@ -12,7 +12,9 @@ defmodule Collector.TestStore do
 
   @doc "Wraps a local store. Returns the store and a function to set its mode."
   def new({ObjectStore.Local, %{root: _root}} = inner) do
-    mode = ExUnit.Callbacks.start_supervised!({Agent, fn -> :up end}, id: make_ref())
+    # An id of its own, so that a test can have several stores.
+    spec = Supervisor.child_spec({Agent, fn -> :up end}, id: make_ref())
+    mode = ExUnit.Callbacks.start_supervised!(spec)
 
     set = fn
       true -> Agent.update(mode, fn _ -> :up end)
