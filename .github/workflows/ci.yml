@@ -108,11 +108,13 @@ jobs:
       - run: mix dialyzer
 
   # The oldest Elixir among the apps that use the client (backoffice).
+  # On Debian trixie like the other jobs: the tests build the collector, and
+  # the SQLCipher of older Debian releases is too old for it.
   client-oldest-elixir:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     container:
-      image: hexpm/elixir:1.18.4-erlang-27.3.4.16-debian-bookworm-20260824-slim
+      image: hexpm/elixir:1.18.4-erlang-27.3.4.16-debian-trixie-20260824-slim
 
     defaults:
       run:
