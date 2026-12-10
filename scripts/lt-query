@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# lt-query: read one archived day of one app, from your own machine.
+#
+#   lt-query <app> <YYYY-MM-DD>            opens a sqlcipher shell on that day
+#   lt-query <app> <YYYY-MM-DD> "<sql>"    runs one statement and prints the rows
+#
+# The day in progress is not in the archive yet; ask the collector for it:
+#   bin/collector rpc 'Collector.Query.run("<app>", "<sql>")'
+#
+# Environment, with the same names the collector uses:
+#   LT_KEYS                     kid:base64,...   (from your password manager)
+#   LT_S3_BUCKET  LT_S3_HOST  LT_S3_ACCESS_KEY_ID  LT_S3_SECRET_ACCESS_KEY
+#   LT_S3_REGION (us-east-1)  LT_S3_SCHEME (https://)  LT_S3_PORT
+#
+# Needs curl 7.75 or newer, python3 and sqlcipher.
+#
+# The file is downloaded as it is stored, encrypted, into a private directory
+# that is removed on exit; it is decrypted only in sqlcipher's memory. Keys and
+# credentials are never put on a command line, where `ps` would show them.
+
+set -euo pipefail
+umask 077
+
+usage() {
+  sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2
+  exit 64
+}
+
+fail() {
+  echo "lt-query: $*" >&2
+  exit 1
+}
+
+[ "$#" -eq 2 ] || [ "$#" -eq 3 ] || usage
+app=$1
+day=$2
+
+[[ $app =~ ^[a-z0-9_]{1,40}$ ]] || fail "the app must match [a-z0-9_]{1,40}"
+[[ $day =~ ^([0-9]{4})-([0-9]{2})-[0-9]{2}$ ]] || fail "the day must be YYYY-MM-DD"
+year=${BASH_REMATCH[1]}
+month=${BASH_REMATCH[2]}
+
+for name in LT_KEYS LT_S3_BUCKET LT_S3_HOST LT_S3_ACCESS_KEY_ID LT_S3_SECRET_ACCESS_KEY; do
+  [ -n "${!name:-}" ] || fail "$name is not set"
+done
+
+for tool in curl python3 sqlcipher; do
+  command -v "$tool" >/dev/null || fail "$tool is not installed"
+done
+
+export LT_KEYS
+region=${LT_S3_REGION:-us-east-1}
+base="${LT_S3_SCHEME:-https://}${LT_S3_HOST}${LT_S3_PORT:+:$LT_S3_PORT}/${LT_S3_BUCKET}"
+
+workdir=$(mktemp -d)
+trap 'rm -rf "$workdir"' EXIT
+
+# Key ids in LT_KEYS. A day has one file per key it was written under.
+kids() {
+  python3 -I -c '
+import os
+for entry in os.environ["LT_KEYS"].split(","):
+    if entry.strip():
+        print(entry.strip().split(":", 1)[0])
+'
+}
+
+# HKDF-SHA256 (RFC 5869) with an empty salt, 32 bytes: the same derivation as
+# Collector.Keys. Prints the key of one file in hex.
+file_key() {
+  python3 -I -c '
+import base64, hashlib, hmac, os, sys
+kid, info = sys.argv[1], sys.argv[2].encode()
+masters = dict(e.strip().split(":", 1) for e in os.environ["LT_KEYS"].split(",") if e.strip())
+master = base64.b64decode(masters[kid], validate=True)
+if len(master) != 32:
+    sys.exit("lt-query: key " + kid + " is not 32 bytes in base64")
+prk = hmac.new(bytes(32), master, hashlib.sha256).digest()
+print(hmac.new(prk, info + b"\x01", hashlib.sha256).hexdigest())
+' "$1" "lt/db/v1/$app/$day"
+}
+
+# Downloads one object with a signed request. Prints the HTTP status.
+download() {
+  curl --silent --show-error --output "$2" --write-out '%{http_code}' --config - "$1" <<CONFIG
+aws-sigv4 = "aws:amz:${region}:s3"
+user = "${LT_S3_ACCESS_KEY_ID}:${LT_S3_SECRET_ACCESS_KEY}"
+CONFIG
+}
+
+# Opens a file with its key given through a pipe, and nothing printed for it.
+open_file() {
+  local file=$1 key=$2
+  shift 2
+
+  sqlcipher -readonly \
+    -init <(printf '.output /dev/null\nPRAGMA key = "x'\''%s'\''";\n.output stdout\n' "$key") \
+    "$file" "$@" 2> >(grep -v '^-- Loading resources from ' >&2)
+}
+
+found=0
+
+for kid in $(kids); do
+  file="$workdir/$day.$kid.db"
+  status=$(download "$base/archive/$app/$year/$month/$day.$kid.db" "$file") ||
+    fail "the bucket cannot be reached"
+
+  case $status in
+    200) ;;
+    404)
+      rm -f "$file"
+      continue
+      ;;
+    *) fail "the bucket answered HTTP $status for $day.$kid.db" ;;
+  esac
+
+  found=$((found + 1))
+  key=$(file_key "$kid")
+  echo "-- $app $day (key $kid)" >&2
+
+  if [ "$#" -eq 3 ]; then
+    open_file "$file" "$key" "$3"
+  else
+    open_file "$file" "$key"
+  fi
+done
+
+[ "$found" -gt 0 ] ||
+  fail "no archive of $app for $day: the day in progress and days not yet archived are on the collector"
