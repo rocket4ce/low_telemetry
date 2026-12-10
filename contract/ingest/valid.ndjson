@@ -1,0 +1,8 @@
+{"ts":1765382400000001,"level":"debug","msg":"minimal line"}
+{"ts":1765382400000002,"level":"info","msg":"GET /users","host":"shop@10.0.0.3","source":"logger","request_id":"F_x1AbCdEf","meta":{"module":"ShopWeb.UserController","line":42,"client_ip":"1.2.3.4"}}
+{"ts":1765382400000003,"level":"notice","msg":"optional fields may be null","host":null,"request_id":null,"meta":null}
+{"ts":1765382400000004,"level":"warning","msg":"señal débil en estación Ñuñoa — reintentando ✓"}
+{"ts":1765382400000005,"level":"error","msg":"** (RuntimeError) connection timeout\n    (shop 0.1.0) lib/shop/repo.ex:12: Shop.Repo.query/2","request_id":"F_x1AbCdEf","meta":{"crash_reason":"%RuntimeError{message: \"connection timeout\"}"}}
+{"ts":1765382400000006,"level":"critical","msg":"unknown keys are ignored","future_field":{"a":1}}
+{"ts":1765382400000007,"level":"alert","msg":"nested meta","meta":{"a":{"b":[1,2,{"c":null}]},"ok":true}}
+{"ts":1765382400000008,"level":"emergency","msg":""}

@@ -1,0 +1,17 @@
+this is not json
+["an","array"]
+"a string"
+{"level":"info","msg":"no ts"}
+{"ts":"1765382400000001","level":"info","msg":"ts is a string"}
+{"ts":1765382400000,"level":"info","msg":"ts in milliseconds"}
+{"ts":1765382400.5,"level":"info","msg":"ts is a float"}
+{"ts":1765382400000001,"msg":"no level"}
+{"ts":1765382400000001,"level":"warn","msg":"unknown level"}
+{"ts":1765382400000001,"level":"INFO","msg":"level is case sensitive"}
+{"ts":1765382400000001,"level":"info"}
+{"ts":1765382400000001,"level":"info","msg":42}
+{"ts":1765382400000001,"level":"info","msg":"host is a number","host":7}
+{"ts":1765382400000001,"level":"info","msg":"request_id is an object","request_id":{}}
+{"ts":1765382400000001,"level":"info","msg":"meta is an array","meta":[1,2]}
+{"ts":1765382400000001,"level":"info","msg":"meta is a string","meta":"x"}
+{"ts":1765382400000001,"level":"info","msg":"truncated json"

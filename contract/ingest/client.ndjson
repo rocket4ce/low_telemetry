@@ -1,0 +1,10 @@
+{"host":"shop@10.0.0.3","level":"info","meta":{"client_ip":"10.0.0.7","line":12,"mfa":"ShopWeb.Endpoint.call/2"},"msg":"GET /users","request_id":"F_x1AbCdEf","source":"logger","ts":1765382400000001}
+{"host":"shop@10.0.0.3","level":"debug","msg":"QUERY OK source=\"users\" db=0.4ms","source":"logger","ts":1765382400000001}
+{"host":"shop@10.0.0.3","level":"error","msg":"login failed for [REDACTED:email] rut [REDACTED:rut]","request_id":"F_x2","source":"logger","ts":1765382400000001}
+{"host":"shop@10.0.0.3","level":"warning","msg":"report took 5120 ms","source":"logger","ts":1765382400000001}
+{"host":"shop@10.0.0.3","level":"notice","msg":"[action: :sync]","source":"logger","ts":1765382400000001}
+{"host":"shop@10.0.0.3","level":"error","meta":{"client_ip":"190.20.30.40","crash_reason":"** (RuntimeError) gateway said password=[REDACTED:secret]","user_id":42},"msg":"payment declined","source":"logger","ts":1765382400000001}
+{"host":"shop@10.0.0.3","level":"critical","msg":"bytes that are not text: ��","source":"logger","ts":1765382400000001}
+{"host":"shop@10.0.0.3","level":"alert","msg":"señal débil — reintentando ✓","source":"logger","ts":1765382400000001}
+{"host":"shop@10.0.0.3","level":"emergency","msg":"","source":"logger","ts":1765382400000001}
+{"host":"shop@10.0.0.3","level":"info","msg":"signed in","source":"logger","ts":1765382400000001}
