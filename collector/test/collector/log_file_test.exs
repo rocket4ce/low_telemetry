@@ -147,6 +147,25 @@ defmodule Collector.LogFileTest do
     LogFile.close(conn)
   end
 
+  test "a reader that arrives while a file is being created finds nothing to open", %{
+    config: config
+  } do
+    # The writer creates the file first and its tables a moment later.
+    path = LogFile.path(config.data_dir, "shop", @date, "k1")
+    File.mkdir_p!(Path.dirname(path))
+    File.touch!(path)
+
+    assert LogFile.open(config.data_dir, config.keys, "shop", @date, "k1", :readonly) ==
+             {:error, :cannot_open}
+
+    {:ok, conn} = LogFile.open(config.data_dir, config.keys, "shop", @date, "k1", :readwrite)
+    insert(conn, "written")
+    {:ok, reader} = LogFile.open(config.data_dir, config.keys, "shop", @date, "k1", :readonly)
+    assert {:ok, [["written"]]} = LogFile.query(reader, "SELECT message FROM logs")
+    LogFile.close(reader, :readonly)
+    LogFile.close(conn)
+  end
+
   test "a read-only open does not create files", %{config: config} do
     assert LogFile.open(config.data_dir, config.keys, "shop", @date, "k1", :readonly) ==
              {:error, :cannot_open}

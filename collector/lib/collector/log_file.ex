@@ -13,6 +13,7 @@ defmodule Collector.LogFile do
   alias Exqlite.Sqlite3
 
   @schema_version 1
+  @busy_timeout_ms 5_000
 
   @schema [
     """
@@ -88,7 +89,8 @@ defmodule Collector.LogFile do
   Opens the file of `app` for `date`, encrypted under `kid`.
 
   `:readwrite` creates the file and its schema when needed. `:readonly` needs
-  the file to exist.
+  the file to exist with its schema: a connection it returns can always be
+  queried.
   """
   @spec open(Path.t(), Keys.t(), String.t(), Date.t(), Keys.kid(), :readwrite | :readonly) ::
           {:ok, conn()} | {:error, error()}
@@ -238,8 +240,21 @@ defmodule Collector.LogFile do
 
   defp unlock_and_migrate(conn, key_fun, mode) do
     with :ok <- unlock(conn, key_fun),
+         # A reader waits for a writer that holds the file, instead of failing.
+         :ok <- Sqlite3.set_busy_timeout(conn, @busy_timeout_ms),
          :ok <- verify_key(conn) do
-      if mode == :readwrite, do: migrate(conn), else: :ok
+      if mode == :readwrite, do: migrate(conn), else: check_schema(conn)
+    end
+  end
+
+  # A reader can arrive after the writer created the file and before it
+  # created the tables. The version is set in the same transaction as the
+  # tables, so a file without it is not a log file yet.
+  defp check_schema(conn) do
+    case query(conn, "PRAGMA user_version") do
+      {:ok, [[@schema_version]]} -> :ok
+      {:ok, [[version]]} when version > @schema_version -> {:error, :schema_too_new}
+      _not_yet -> {:error, :cannot_open}
     end
   end
 
@@ -268,7 +283,6 @@ defmodule Collector.LogFile do
   defp migrate(conn) do
     with :ok <- Sqlite3.execute(conn, "PRAGMA journal_mode = WAL"),
          :ok <- Sqlite3.execute(conn, "PRAGMA synchronous = NORMAL"),
-         :ok <- Sqlite3.set_busy_timeout(conn, 5_000),
          {:ok, [[version]]} <- query(conn, "PRAGMA user_version") do
       cond do
         version == @schema_version -> :ok
