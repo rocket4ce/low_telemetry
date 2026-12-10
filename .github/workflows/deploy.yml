@@ -1,20 +1,14 @@
 name: Deploy collector
 
 # Builds the collector image, pushes it to the DigitalOcean registry and
-# restarts it on the droplet. Runs by hand, or on a push to main that touches
-# the collector, once CI is green for that commit.
+# restarts it on the droplet. Runs by hand only: Actions > Deploy collector >
+# Run workflow, on a commit whose CI is green.
 #
 # Everything secret comes from the `production` environment, which should
 # require a reviewer: Settings > Environments > production.
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - "collector/**"
-      - "deploy/**"
-      - ".github/workflows/deploy.yml"
 
 concurrency:
   group: deploy-production

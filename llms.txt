@@ -40,7 +40,7 @@ Rules that hold everywhere and must not be weakened:
 - [Caddyfile](deploy/Caddyfile): TLS, HSTS and the two routes that are exposed
 - [collector.env.example](deploy/collector.env.example): every environment variable of the collector, documented
 - [ci.yml](.github/workflows/ci.yml): format, warnings as errors, Credo, Dialyzer (in the test environment), audits and tests for both projects
-- [deploy.yml](.github/workflows/deploy.yml): builds the image, pushes it and restarts the droplet; opens SSH for the runner only while it runs
+- [deploy.yml](.github/workflows/deploy.yml): run by hand only; builds the image, pushes it and restarts the droplet, opening SSH for the runner only while it runs
 
 ## Optional
 

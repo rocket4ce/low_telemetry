@@ -2,8 +2,8 @@
 
 *[Español](droplet-setup_es.md)*
 
-Done once. After that, every change to `collector/` or `deploy/` that reaches `main` is deployed by
-`.github/workflows/deploy.yml`.
+Done once. After that, a new version is deployed by running `.github/workflows/deploy.yml` by hand
+(*Actions → Deploy collector → Run workflow*). Nothing is deployed on a push.
 
 What you will create: a droplet, a volume, a firewall, a Spaces bucket with its key, a DNS record and the secrets in GitHub.
 

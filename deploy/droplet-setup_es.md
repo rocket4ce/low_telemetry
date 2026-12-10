@@ -2,8 +2,8 @@
 
 *[English](droplet-setup.md)*
 
-Se hace una vez. Después, cada cambio en `collector/` o `deploy/` que llega a `main` se despliega solo con
-`.github/workflows/deploy.yml`.
+Se hace una vez. Después, una versión nueva se despliega corriendo `.github/workflows/deploy.yml` a mano
+(*Actions → Deploy collector → Run workflow*). Nada se despliega al hacer push.
 
 Lo que vas a crear: un droplet, un volumen, un firewall, un bucket de Spaces con su llave, un registro en DNS y los secretos en GitHub.
 
