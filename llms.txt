@@ -1,0 +1,48 @@
+# low_telemetry
+
+> A self-hosted log collector for three Phoenix apps (`shop`, `backoffice`, `billing`). Each app ships its logs over HTTPS through a `:logger` handler; the collector writes them to SQLCipher-encrypted SQLite files, one per app per UTC day, and backs them up to an S3 bucket. There is no UI: logs are read with SQL.
+
+This repository holds two independent Mix projects that share one HTTP contract. Each has its own `llms.txt`:
+
+- `collector/` is the service. It has no Phoenix and no Ecto.
+- `client/` is the library added to each app. Its tests run the real collector, so it depends on `collector/` in the test environment only.
+
+Rules that hold everywhere and must not be weakened:
+
+- Everything is encrypted: TLS in transit, SQLCipher at rest, AES-256-GCM for the journal in the bucket. No plaintext fallback exists, and none should be added.
+- Secrets are never printed. Keys, tokens and bucket credentials are held in closures so that `inspect`, crash reports and process state cannot show them. The collector's own stdout never carries a log line of an app.
+- Tokens are stored as SHA-256 only. The app a log line belongs to is decided by the token, never by the request.
+- Deploys are GitHub Actions pushing to the DigitalOcean Container Registry. Kamal is not used.
+- Documentation is in English (`README.md`) with a Spanish copy next to it (`README_es.md`); both are updated together. Commits are in English.
+
+## Projects
+
+- [Collector](collector/llms.txt): the service that receives, stores, journals, archives and rebuilds logs
+- [Client](client/llms.txt): the `:logger` handler library that masks and ships an app's logs
+
+## Docs
+
+- [README](README.md): overview with diagrams, security model, query examples
+- [Ingest contract](contract/README.md): the one interface between the apps and the collector: fields, limits and status codes
+- [Engineering guidelines](AGENTS.md): what this codebase prefers, from types and static analysis to integration and property tests
+- [Droplet setup](deploy/droplet-setup.md): keys, bucket, droplet, GitHub secrets and the first deploy
+- [Restore guide](deploy/RESTORE.md): what happens after a lost disk, a lost key or a leak, and the known limits
+
+## Contract fixtures
+
+- [valid.ndjson](contract/ingest/valid.ndjson): reference lines the collector must accept, one per level
+- [invalid.ndjson](contract/ingest/invalid.ndjson): lines the collector must reject, each invalid for one reason
+- [client.ndjson](contract/ingest/client.ndjson): what the client's encoder really produces; written by the client's tests (`LT_UPDATE_GOLDEN=1 mix test`), accepted by the collector's tests
+
+## Deploy and CI
+
+- [docker-compose.yml](deploy/docker-compose.yml): Caddy for TLS in front of the collector, both read-only and without capabilities
+- [Caddyfile](deploy/Caddyfile): TLS, HSTS and the two routes that are exposed
+- [collector.env.example](deploy/collector.env.example): every environment variable of the collector, documented
+- [ci.yml](.github/workflows/ci.yml): format, warnings as errors, Credo, Dialyzer (in the test environment), audits and tests for both projects
+- [deploy.yml](.github/workflows/deploy.yml): builds the image, pushes it and restarts the droplet; opens SSH for the runner only while it runs
+
+## Optional
+
+- [lt-query](scripts/lt-query): bash script that downloads an archived day still encrypted, derives its key and opens it read-only with `sqlcipher`
+- [README in Spanish](README_es.md): the same overview, in Spanish

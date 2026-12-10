@@ -1,0 +1,47 @@
+# low_telemetry_client
+
+> The library a Phoenix app adds to send its logs to the low_telemetry collector. It is a `:logger` handler: it masks sensitive values, queues lines in ETS and sends them in gzip NDJSON batches over HTTPS. It never slows the host app down and never takes it down.
+
+OTP app `:low_telemetry_client`, modules under `LowTelemetry`. Supports Elixir 1.18 and newer (CI tests 1.18 and 1.19). Its only runtime dependency is `req`.
+
+Things to know before changing anything:
+
+- **Off by default.** With neither `url` nor `token` configured nothing is started and no handler is installed. With only one of them, or an `http://` URL that is not loopback, `LowTelemetry.Config.load!/1` raises and the app does not boot.
+- **The handler must never raise or block.** `:logger` removes a handler that raises. `Handler.log/2` rescues everything, does one ETS insert, and drops (and counts) when the queue is full.
+- **The queue outlives the sender.** `LowTelemetry.Queue` owns the ETS table, the dropped counter and the handler registration; `LowTelemetry.Buffer` only sends. Do not move handler registration into a process that can crash: `:logger` does not remove and add handlers atomically, and doing both while another process changes handlers can leave the handler listed twice, which doubles every line.
+- **A client that keeps crashing stops.** Its supervisor is a `:temporary` child of the application, so repeated crashes end log shipping with a supervisor report instead of stopping the host app.
+- **Masking happens before anything is queued**, on the message and on text metadata values: emails, Chilean RUTs, bearer tokens, JWTs, `password=`-style assignments and card numbers that pass the Luhn check. Extra patterns come from the `redact` option.
+- **Metadata is an allow-list** (`metadata`, default `[:request_id]`), plus `mfa`, `line` and `crash_reason` always. `metadata: :all` is rejected on purpose.
+- **The client's own logs are not shipped**: events from this app, `:req`, `:finch`, `:mint` and `:nimble_pool`, and anything logged with `low_telemetry_skip: true`.
+- **The token lives in a closure** in the config struct, so process state and crash reports cannot print it.
+
+Checks, all of which CI runs: `mix format --check-formatted`, `mix compile --warnings-as-errors`, `mix credo --strict`, `mix dialyzer`, `mix deps.audit`, `mix test`. The tests build and run the real collector from `../collector`, so they need the system SQLCipher library (see the collector's `llms.txt`).
+
+## Docs
+
+- [README](README.md): flow diagram, simple and advanced configuration, what gets masked, every option
+- [Ingest contract](../contract/README.md): what the collector accepts and how it answers
+
+## Code
+
+- [config.ex](lib/low_telemetry/config.ex): validates the settings once at boot; returns `:disabled` or a struct
+- [handler.ex](lib/low_telemetry/handler.ex): the `:logger` handler; skip rules and the full-queue path
+- [encoder.ex](lib/low_telemetry/encoder.ex): turns a log event into one JSON line of the contract; metadata allow-list and value rendering
+- [redactor.ex](lib/low_telemetry/redactor.ex): the masking rules, including the card-number scan
+- [queue.ex](lib/low_telemetry/queue.ex): owns the table, the counters and the handler registration
+- [buffer.ex](lib/low_telemetry/buffer.ex): the sender: batching, backoff, the dropped-lines notice, the final flush
+- [supervisor.ex](lib/low_telemetry/supervisor.ex): queue first, then sender, `rest_for_one`
+- [application.ex](lib/low_telemetry/application.ex): starts the supervisor as a temporary child, or nothing
+
+## Tests
+
+- [end_to_end_test.exs](test/low_telemetry/end_to_end_test.exs): the client against the real collector: masking, ordering, outages, sender crashes, shutdown
+- [redactor_test.exs](test/low_telemetry/redactor_test.exs): properties that planted emails, RUTs and cards never survive masking
+- [encoder_test.exs](test/low_telemetry/encoder_test.exs): any event encodes to a line the collector accepts; writes the golden file
+- [config_test.exs](test/low_telemetry/config_test.exs): which settings are accepted and which stop the boot
+- [collector_helper.ex](test/support/collector_helper.ex): starts the real collector for a test
+
+## Optional
+
+- [client.ndjson](../contract/ingest/client.ndjson): the golden file of the encoder's output; regenerate with `LT_UPDATE_GOLDEN=1 mix test`
+- [README in Spanish](README_es.md)

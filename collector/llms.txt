@@ -1,0 +1,72 @@
+# collector
+
+> The low_telemetry service: a Bandit + Plug HTTP server that authenticates NDJSON log batches by token, writes each app's lines to one SQLCipher file per UTC day, copies new rows to an object store as an encrypted journal every few seconds, archives finished days, and rebuilds lost files from the journal at boot.
+
+Elixir 1.19, OTP 28. No Phoenix, no Ecto, no database server. Configured by environment variables only; a missing or invalid one stops the boot.
+
+Things to know before changing anything:
+
+- **SQLCipher comes from the system.** `mix.exs` sets `EXQLITE_USE_SYSTEM` and the compiler flags so that `exqlite` links `libsqlcipher` (`libsqlcipher-dev` on Debian trixie or newer, `brew install sqlcipher pkg-config` on macOS). `LogFile.assert_cipher!/0` fails the boot, and the Docker build, if the library is not really encrypting or lacks FTS5.
+- **Files** are `<data_dir>/<app>/<YYYY-MM-DD>.<kid>.db`: WAL mode, a `STRICT` table `logs`, an FTS5 index `logs_fts` kept by a trigger. The date is the UTC day the line *arrived*, not the line's own timestamp.
+- **Keys** are derived per file with HKDF-SHA256 from the master key named by `kid`: info `lt/db/v1/<app>/<date>` for the file, `lt/journal/v1/<app>/<date>` for its journal. Derived keys are returned as functions, never as binaries held in state.
+- **Row ids are time-based** (`max(last_id + 1, now in microseconds)`), so a file recreated after a lost disk never reuses the ids of journal rows. The journal's position is read from the object names in the store; there is no bookkeeping table.
+- **Journal segments** are `journal/<app>/<date>.<kid>/<seq>-<last_id>.seg`: gzip, then AES-256-GCM with the app, date, kid, sequence and last id as associated data. Restoring is all or nothing, in one transaction.
+- **Archive** objects are `archive/<app>/<YYYY>/<MM>/<date>.<kid>.db`, the file as it sits on disk. A file counts as archived only after the store confirms its size and SHA-256; a `.archived` marker records that, and only marked files are ever deleted locally.
+- **Recovery** marks a file `.recovering` until its rebuild has succeeded, and `<data_dir>/.recovery-pending` exists until the store has been asked what is missing. A pending file is never archived.
+- **The collector never deletes from the object store.** The bucket's lifecycle rule expires `journal/`.
+- **Logging is scrubbed.** Use `Collector.SafeLog` for failures; do not interpolate request data, rows, keys or tokens into log messages. Storage errors are reduced to atoms before they are returned or logged; SQLite's own messages are shown only to the operator, by `Collector.Query`.
+
+Checks, all of which CI runs: `mix format --check-formatted`, `mix compile --warnings-as-errors`, `mix credo --strict`, `MIX_ENV=test mix dialyzer`, `mix deps.audit`, `mix test`. Tests tagged `:s3` (a real S3 server, and `scripts/lt-query`) run only when `LT_TEST_S3_HOST` is set.
+
+## Docs
+
+- [README](README.md): process diagram, status-code diagram, how to run it locally, curl examples
+- [Ingest contract](../contract/README.md): fields, limits and status codes of `POST /api/ingest`
+- [Environment variables](../deploy/collector.env.example): every variable, with comments
+
+## Request path
+
+- [router.ex](lib/collector/router.ex): the Plug: token check by SHA-256 and constant-time compare, then parse, write and answer
+- [ingest.ex](lib/collector/ingest.ex): bounded gunzip and line splitting of an untrusted body
+- [entry.ex](lib/collector/entry.ex): the only way to build a validated log event; truncation rules live here
+- [writer.ex](lib/collector/writer.ex): one GenServer per app that owns the file of the day; one transaction per request
+- [log_file.ex](lib/collector/log_file.ex): paths, opening with the key as the first statement, schema, read-only queries, the cipher assertion
+
+## Durability
+
+- [journal.ex](lib/collector/journal.ex): sealing and opening segments, shipping new rows, restoring a file
+- [archiver.ex](lib/collector/archiver.ex): integrity check, upload, confirmation, marker
+- [retention.ex](lib/collector/retention.ex): deletes local files that are both old and archived
+- [maintenance.ex](lib/collector/maintenance.ex): the one process that ships, archives and sweeps, so a file is never shipped and archived at once
+- [recovery.ex](lib/collector/recovery.ex): rebuilds lost files at boot and tracks which are still pending
+- [object_store.ex](lib/collector/object_store.ex): the storage behaviour, with [local.ex](lib/collector/object_store/local.ex) for development and tests and [s3.ex](lib/collector/object_store/s3.ex) for the bucket
+
+## Configuration and secrets
+
+- [config.ex](lib/collector/config.ex): parses and validates the environment into one struct; also the injectable clock
+- [keys.ex](lib/collector/keys.ex): the keyring and HKDF, tested against the RFC 5869 vectors
+- [secrets.ex](lib/collector/secrets.ex): generates tokens and master keys, used by `mix lt.gen_token` and `mix lt.gen_key`
+- [safe_log.ex](lib/collector/safe_log.ex): logs a failure by type and code location only
+- [instance.ex](lib/collector/instance.ex): the supervision tree; the order of its children matters and is explained there
+
+## Operator tools
+
+- [query.ex](lib/collector/query.ex): read-only SQL over the files on disk, for `bin/collector rpc`
+- [lt-query](../scripts/lt-query): the same for archived days, from another machine
+
+## Tests
+
+- [case.ex](test/support/case.ex): helpers to run a real collector against a temporary directory with a movable clock
+- [test_store.ex](test/support/test_store.ex): an object store that can be down or truncate uploads on demand
+- [http_test.exs](test/collector/http_test.exs): the service end to end, including encryption on disk, rotation and secret-leak checks
+- [journal_test.exs](test/collector/journal_test.exs): lost disk, tampered journal, pending rebuilds
+- [archive_test.exs](test/collector/archive_test.exs): archiving, confirmation and retention
+- [s3_end_to_end_test.exs](test/collector/s3_end_to_end_test.exs): the whole path against a real bucket, and `scripts/lt-query`
+
+## Optional
+
+- [Dockerfile](Dockerfile): Debian trixie, non-root user 10001, built against the distribution's SQLCipher
+- [rel/env.sh.eex](rel/env.sh.eex): release environment: `umask 077`, loopback-only distribution for `rpc`, no crash dumps
+- [Droplet setup](../deploy/droplet-setup.md): how it is deployed
+- [Restore guide](../deploy/RESTORE.md): what the recovery log lines mean and what to do about each
+- [README in Spanish](README_es.md)
