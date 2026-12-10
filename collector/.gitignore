@@ -1,0 +1,11 @@
+/_build/
+/cover/
+/deps/
+/doc/
+/tmp/
+/priv/plts/
+erl_crash.dump
+*.ez
+*.env
+.env*
+!*.env.example

@@ -1,0 +1,13 @@
+.dockerignore
+.git
+.elixir_ls
+_build
+deps
+doc
+cover
+tmp
+test
+*.env
+.env*
+priv/plts
+erl_crash.dump
