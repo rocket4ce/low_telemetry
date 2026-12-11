@@ -6,3 +6,4 @@
 /priv/plts/
 erl_crash.dump
 *.ez
+/low_telemetry_client-*.tar

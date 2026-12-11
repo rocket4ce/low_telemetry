@@ -5,7 +5,7 @@
 This repository holds two independent Mix projects that share one HTTP contract. Each has its own `llms.txt`:
 
 - `collector/` is the service. It has no Phoenix and no Ecto.
-- `client/` is the library added to each app. Its tests run the real collector, so it depends on `collector/` in the test environment only.
+- `client/` is the library added to each app, published on Hex as `low_telemetry_client` (a beta, `0.1.0-beta.1`). Its tests run the real collector, so it depends on `collector/` in the test environment only.
 
 Rules that hold everywhere and must not be weakened:
 

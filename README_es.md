@@ -7,6 +7,10 @@ Colector de logs propio para unas pocas apps Phoenix (`shop`, `backoffice`,
 archivos SQLite cifrados, uno por app y por día, y los respalda en un bucket S3.
 No tiene interfaz: se consulta con SQL.
 
+> **Beta.** La librería cliente está publicada en Hex como versión preliminar (`low_telemetry_client 0.1.0-beta.1`)
+> y el colector todavía no ha corrido en producción. Las opciones, el contrato de ingesta y la disposición de los
+> archivos todavía pueden cambiar antes de `0.1.0`.
+
 ## Cómo funciona
 
 ```mermaid
@@ -128,8 +132,8 @@ flowchart LR
 ## Agregar el cliente a una app
 
 ```elixir
-# mix.exs
-{:low_telemetry_client, git: "<url de este repo>", sparse: "client"}
+# mix.exs — es una beta: Hex solo resuelve una versión preliminar si el requisito la nombra
+{:low_telemetry_client, "~> 0.1.0-beta.1"}
 
 # config/runtime.exs, dentro del bloque de producción
 config :low_telemetry_client,

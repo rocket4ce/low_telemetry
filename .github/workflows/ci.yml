@@ -106,6 +106,9 @@ jobs:
       - run: mix credo --strict
       - run: mix test
       - run: mix dialyzer
+      # What Hex would publish: the package must build and its docs must generate.
+      - run: mix hex.build
+      - run: mix docs --warnings-as-errors
 
   # The oldest Elixir among the apps that use the client (backoffice).
   # On Debian trixie like the other jobs: the tests build the collector, and

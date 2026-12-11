@@ -4,6 +4,8 @@
 
 OTP app `:low_telemetry_client`, modules under `LowTelemetry`. Supports Elixir 1.18 and newer (CI tests 1.18 and 1.19). Its only runtime dependency is `req`.
 
+Status: beta. Published on Hex as a pre-release; apps depend on it with `{:low_telemetry_client, "~> 0.1.0-beta.1"}`. The version lives in `mix.exs` (`@version`) and every release gets an entry in `CHANGELOG.md` and a git tag `client-v<version>`. Options and the wire format may change before `0.1.0`.
+
 Things to know before changing anything:
 
 - **Off by default.** With neither `url` nor `token` configured nothing is started and no handler is installed. With only one of them, or an `http://` URL that is not loopback, `LowTelemetry.Config.load!/1` raises and the app does not boot.
@@ -15,11 +17,12 @@ Things to know before changing anything:
 - **The client's own logs are not shipped**: events from this app, `:req`, `:finch`, `:mint` and `:nimble_pool`, and anything logged with `low_telemetry_skip: true`.
 - **The token lives in a closure** in the config struct, so process state and crash reports cannot print it.
 
-Checks, all of which CI runs: `mix format --check-formatted`, `mix compile --warnings-as-errors`, `mix credo --strict`, `mix dialyzer`, `mix deps.audit`, `mix test`. The tests build and run the real collector from `../collector`, so they need the system SQLCipher library (see the collector's `llms.txt`).
+Checks, all of which CI runs: `mix format --check-formatted`, `mix compile --warnings-as-errors`, `mix credo --strict`, `mix dialyzer`, `mix deps.audit`, `mix test`, `mix hex.build` and `mix docs`. The tests build and run the real collector from `../collector`, so they need the system SQLCipher library (see the collector's `llms.txt`).
 
 ## Docs
 
-- [README](README.md): flow diagram, simple and advanced configuration, what gets masked, every option
+- [README](README.md): beta notice, installation from Hex, flow diagram, simple and advanced configuration, what gets masked, every option
+- [Changelog](CHANGELOG.md): what each published version changed
 - [Ingest contract](../contract/README.md): what the collector accepts and how it answers
 
 ## Code

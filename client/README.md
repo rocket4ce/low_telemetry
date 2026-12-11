@@ -4,6 +4,19 @@
 
 Sends a Phoenix app's logs to the low_telemetry collector. It is a `:logger` handler: the app keeps using `Logger` as always.
 
+> **Beta.** This is a pre-release (`0.1.0-beta.1`), published to be tried in real apps. Options and the format sent to the collector may still change before `0.1.0`, and each beta may need a collector of the same vintage. Hex only hands out a pre-release to those who ask for it by name, as the dependency line below does. Changes are listed in the [changelog](CHANGELOG.md).
+
+## Installation
+
+```elixir
+# mix.exs
+{:low_telemetry_client, "~> 0.1.0-beta.1"}
+```
+
+`mix.lock` pins the exact beta. Move to a newer one with `mix deps.update low_telemetry_client`.
+
+The client needs a running low_telemetry collector to send to. The collector is not a Hex package: it is a service, deployed from [the repository](https://github.com/rocket4ce/low_telemetry).
+
 ## How it works
 
 The handler runs inside whichever process is logging and only puts the line in a queue. A separate process does the sending, so a slow or absent collector never slows the app.
@@ -33,7 +46,7 @@ flowchart TD
 
 ```elixir
 # mix.exs
-{:low_telemetry_client, git: "<url of the low_telemetry repo>", sparse: "client"}
+{:low_telemetry_client, "~> 0.1.0-beta.1"}
 
 # config/runtime.exs (production)
 config :low_telemetry_client,
